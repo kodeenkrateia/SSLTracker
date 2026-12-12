@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+ssl_tracker.db
+ssl_tracker.db-wal
+ssl_tracker.db-shm

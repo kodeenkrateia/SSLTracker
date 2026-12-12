@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SSL Certificate Tracker</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            <path d="M9 12l2 2 4-4"/>
+          </svg>
+        </div>
+        <div>
+          <h1>SSL Certificate Tracker</h1>
+          <p class="subtitle">Monitor website SSL certificates and get Slack alerts before expiration</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span id="slack-status-pill" class="status-pill status-pill-muted">
+          <span class="dot"></span>
+          <span id="slack-status-text">Slack: Not configured</span>
+        </span>
+        <button id="btn-check-all" class="btn btn-primary" type="button">
+          <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="23 4 23 10 17 10"/>
+            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+          </svg>
+          Check All &amp; Alert
+        </button>
+      </div>
+    </header>
+
+    <section class="kpi-grid" aria-label="SSL Summary">
+      <div class="kpi-card">
+        <span class="kpi-label">Tracked Websites</span>
+        <strong id="kpi-total" class="kpi-value">0</strong>
+      </div>
+      <div class="kpi-card kpi-healthy">
+        <span class="kpi-label">Healthy</span>
+        <strong id="kpi-healthy" class="kpi-value">0</strong>
+      </div>
+      <div class="kpi-card kpi-expiring">
+        <span class="kpi-label">Expiring Soon</span>
+        <strong id="kpi-expiring" class="kpi-value">0</strong>
+      </div>
+      <div class="kpi-card kpi-danger">
+        <span class="kpi-label">Expired / Errors</span>
+        <strong id="kpi-danger" class="kpi-value">0</strong>
+      </div>
+    </section>
+
+    <section class="card add-card">
+      <div class="card-header">
+        <h2>Add Website</h2>
+        <span class="hint">Accepts a URL or hostname (e.g., <code>https://example.com</code> or <code>api.example.com:8443</code>)</span>
+      </div>
+      <form id="add-website-form" class="add-form" novalidate>
+        <div class="field field-wide">
+          <label for="site-url">Website URL or Hostname *</label>
+          <input
+            id="site-url"
+            name="url"
+            type="text"
+            placeholder="https://example.com"
+            required
+            autocomplete="off"
+          />
+        </div>
+        <div class="field">
+          <label for="site-name">Display Name (optional)</label>
+          <input
+            id="site-name"
+            name="name"
+            type="text"
+            placeholder="Production Site"
+            autocomplete="off"
+          />
+        </div>
+        <div class="field field-narrow">
+          <label for="site-warning-days">Warn (days)</label>
+          <input
+            id="site-warning-days"
+            name="warning_days"
+            type="number"
+            min="1"
+            max="3650"
+            placeholder="Default"
+          />
+        </div>
+        <div class="field field-action">
+          <button id="btn-add-site" class="btn btn-primary" type="submit">
+            + Add &amp; Check
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <main class="main-grid">
+      <section class="card websites-card">
+        <div class="card-header websites-header">
+          <div>
+            <h2>Tracked Websites</h2>
+            <span class="hint">Ordered by urgency — expired and expiring certificates appear first</span>
+          </div>
+          <div class="filter-controls">
+            <div class="filter-tabs" role="tablist" aria-label="Filter websites by status">
+              <button class="tab active" data-filter="all" type="button">All</button>
+              <button class="tab" data-filter="expiring" type="button">Expiring</button>
+              <button class="tab" data-filter="issues" type="button">Expired / Error</button>
+              <button class="tab" data-filter="healthy" type="button">Healthy</button>
+            </div>
+            <input
+              id="search-input"
+              class="search-input"
+              type="search"
+              placeholder="Search websites..."
+              aria-label="Search websites"
+            />
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="sites-table">
+            <thead>
+              <tr>
+                <th>Status</th>
+                <th>Website</th>
+                <th>Days Left</th>
+                <th>Expires / Issuer</th>
+                <th>Last Checked</th>
+                <th class="col-actions">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="websites-tbody">
+              <tr>
+                <td colspan="6" class="empty-cell">Loading tracked websites...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <aside class="side-column">
+        <section class="card settings-card">
+          <div class="card-header">
+            <h2>Slack Webhook &amp; Alerts</h2>
+            <span class="hint">Paste a Slack Incoming Webhook link to receive SSL expiry alerts</span>
+          </div>
+          <form id="settings-form" class="settings-form" novalidate>
+            <div class="field">
+              <label for="slack-webhook-url">Slack Incoming Webhook URL</label>
+              <div class="input-with-toggle">
+                <input
+                  id="slack-webhook-url"
+                  name="slack_webhook_url"
+                  type="password"
+                  placeholder="https://hooks.slack.com/services/T000/B000/XXXX"
+                  autocomplete="off"
+                />
+                <button
+                  id="btn-toggle-webhook"
+                  class="btn btn-ghost btn-sm"
+                  type="button"
+                  title="Show or hide webhook URL"
+                >
+                  Show
+                </button>
+              </div>
+              <small class="field-help">
+                Create one in Slack under <strong>Apps &rarr; Incoming Webhooks</strong>.
+              </small>
+            </div>
+
+            <div class="settings-row">
+              <div class="field">
+                <label for="setting-warning-days">Default Warn (days)</label>
+                <input
+                  id="setting-warning-days"
+                  name="warning_days"
+                  type="number"
+                  min="1"
+                  max="3650"
+                  value="30"
+                  required
+                />
+              </div>
+              <div class="field">
+                <label for="setting-cooldown">Alert Cooldown (hrs)</label>
+                <input
+                  id="setting-cooldown"
+                  name="alert_cooldown_hours"
+                  type="number"
+                  min="0"
+                  max="720"
+                  value="24"
+                  required
+                />
+              </div>
+            </div>
+
+            <div class="settings-row">
+              <div class="field">
+                <label for="setting-interval">Auto-Check (min)</label>
+                <input
+                  id="setting-interval"
+                  name="check_interval_minutes"
+                  type="number"
+                  min="0"
+                  max="43200"
+                  value="60"
+                  required
+                />
+                <small class="field-help">Set 0 to disable background checks</small>
+              </div>
+              <div class="field checkbox-field">
+                <label class="checkbox-label">
+                  <input id="setting-alert-on-error" name="alert_on_error" type="checkbox" checked />
+                  <span>Alert on SSL / connection errors</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="settings-actions">
+              <button id="btn-save-settings" class="btn btn-primary" type="submit">
+                Save Settings
+              </button>
+              <button id="btn-test-webhook" class="btn btn-secondary" type="button">
+                Send Test Alert
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <section class="card logs-card">
+          <div class="card-header">
+            <h2>Recent Slack Alerts</h2>
+            <span class="hint">Latest webhook delivery history</span>
+          </div>
+          <ul id="alert-logs-list" class="logs-list">
+            <li class="log-empty">No Slack alerts sent yet.</li>
+          </ul>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Edit Website Modal -->
+  <div id="edit-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="edit-modal-title">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="edit-modal-title">Edit Website</h3>
+        <button id="btn-close-modal" class="btn btn-ghost btn-sm" type="button" aria-label="Close">&times;</button>
+      </div>
+      <form id="edit-website-form" class="modal-body" novalidate>
+        <input id="edit-site-id" type="hidden" />
+        <div class="field">
+          <label for="edit-site-name">Display Name</label>
+          <input id="edit-site-name" type="text" required />
+        </div>
+        <div class="field">
+          <label for="edit-site-url">Website URL or Hostname</label>
+          <input id="edit-site-url" type="text" required />
+        </div>
+        <div class="settings-row">
+          <div class="field">
+            <label for="edit-site-port">Port</label>
+            <input id="edit-site-port" type="number" min="1" max="65535" value="443" required />
+          </div>
+          <div class="field">
+            <label for="edit-site-warning">Warn Threshold (days)</label>
+            <input id="edit-site-warning" type="number" min="1" max="3650" placeholder="Use default" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button id="btn-cancel-modal" class="btn btn-secondary" type="button">Cancel</button>
+          <button id="btn-save-edit" class="btn btn-primary" type="submit">Save &amp; Recheck</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast container -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
